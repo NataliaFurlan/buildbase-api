@@ -1,1 +1,4 @@
 /target/
+
+# Credenciais de desenvolvimento local
+.env.local
