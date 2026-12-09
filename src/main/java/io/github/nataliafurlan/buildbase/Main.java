@@ -1,6 +1,9 @@
 package io.github.nataliafurlan.buildbase;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.nataliafurlan.buildbase.http.ProdutoRoutes;
+import io.github.nataliafurlan.buildbase.config.ConfiguracaoBanco;
+import java.sql.DriverManager;
 import io.github.nataliafurlan.buildbase.config.Ambiente;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -35,6 +38,10 @@ public class Main {
                 exchange.close();
             }
         });
+        new ProdutoRoutes(() -> {
+            var banco = ConfiguracaoBanco.carregar().criarConexao();
+            return DriverManager.getConnection(banco.getStr_conexao(), banco.getUser(), banco.getSenha());
+        }).registrar(server);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(1)));
         server.start();
         System.out.printf("Buildbase API: http://%s:%d/health (release %s)%n", host, port, release);
