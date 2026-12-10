@@ -1,5 +1,6 @@
 package io.github.nataliafurlan.buildbase.repository;
 
+import io.github.nataliafurlan.buildbase.db.DatabaseConnection;
 import io.github.nataliafurlan.buildbase.model.ProdutoTipo;
 import java.sql.*;
 import java.util.ArrayList;
@@ -7,24 +8,32 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Usa a conexão recebida; quem a fornece controla fechamento e transações. */
 public class ProdutoTipoRepository {
+
     private final Connection conexao;
 
     public ProdutoTipoRepository(Connection conexao) {
         this.conexao = Objects.requireNonNull(conexao, "Conexão obrigatória.");
     }
 
-    public ProdutoTipo inserir(ProdutoTipo entidade) throws SQLException {
-        String sql = "INSERT INTO produto_tipo (nome, ativo) VALUES (?, ?) RETURNING id_produto_tipo";
-        try (PreparedStatement statement = conexao.prepareStatement(sql)) {
-            preencher(statement, entidade);
-            try (ResultSet resultado = statement.executeQuery()) {
-                if (!resultado.next()) throw new SQLException("Cadastro não retornou o identificador.");
-                entidade.setIdProdutoTipo(resultado.getLong(1));
-                return entidade;
-            }
-        }
+    public ProdutoTipo inserir(ProdutoTipo produtoTipo) throws SQLException {
+        return inserir(new DatabaseConnection(conexao), produtoTipo);
+    }
+
+    public ProdutoTipo inserir(DatabaseConnection databaseConnection, ProdutoTipo produtoTipo) throws SQLException {
+        Objects.requireNonNull(databaseConnection, "Conexão obrigatória.");
+        Objects.requireNonNull(produtoTipo, "Tipo de produto obrigatório.");
+
+        final StringBuilder sql = new StringBuilder();
+        sql.append("INSERT INTO produto_tipo (nome, ativo) VALUES (?, ?)");
+
+        final ArrayList<Object> filtros = new ArrayList<>();
+        filtros.add(produtoTipo.getNome());
+        filtros.add(produtoTipo.getAtivo());
+
+        long id = databaseConnection.insert(sql, filtros);
+        produtoTipo.setIdProdutoTipo(id);
+        return produtoTipo;
     }
 
     public Optional<ProdutoTipo> buscarPorId(long id) throws SQLException {
@@ -38,9 +47,10 @@ public class ProdutoTipoRepository {
 
     public List<ProdutoTipo> listar() throws SQLException {
         List<ProdutoTipo> entidades = new ArrayList<>();
-        try (PreparedStatement statement = conexao.prepareStatement("SELECT id_produto_tipo, nome, ativo FROM produto_tipo ORDER BY id_produto_tipo");
-                ResultSet resultado = statement.executeQuery()) {
-            while (resultado.next()) entidades.add(mapear(resultado));
+        try (PreparedStatement statement = conexao.prepareStatement("SELECT id_produto_tipo, nome, ativo FROM produto_tipo ORDER BY id_produto_tipo"); ResultSet resultado = statement.executeQuery()) {
+            while (resultado.next()) {
+                entidades.add(mapear(resultado));
+            }
         }
         return entidades;
     }

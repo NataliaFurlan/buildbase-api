@@ -1,6 +1,10 @@
 package io.github.nataliafurlan.buildbase.db;
 
 import java.sql.*;
+import java.util.List;
+import java.util.Objects;
+import javax.sql.rowset.CachedRowSet;
+import javax.sql.rowset.RowSetProvider;
 
 public class DatabaseConnection {
 
@@ -11,6 +15,11 @@ public class DatabaseConnection {
     private Statement statment;
     private String str_conexao;
     private String driverjdbc;
+
+    /** Usa uma conexão já aberta; o chamador controla seu fechamento e transação. */
+    public DatabaseConnection(Connection conexao) {
+        setC(Objects.requireNonNull(conexao, "Conexão obrigatória."));
+    }
 
     public DatabaseConnection(String bd, String local, String porta, String banco, String user, String senha) {
         if (bd.equals("PostgreSql")) {
@@ -66,6 +75,85 @@ public class DatabaseConnection {
         } catch (SQLException ex) {
             ex.printStackTrace();
             return null;
+        }
+    }
+
+    /**
+     * Insere um registro e retorna a primeira chave gerada pelo banco.
+     */
+    public long insert(CharSequence sql, List<?> valores) throws SQLException {
+        try (PreparedStatement statement = preparar(sql, valores, Statement.RETURN_GENERATED_KEYS)) {
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("O insert deve afetar exatamente um registro.");
+            }
+            try (ResultSet resultado = statement.getGeneratedKeys()) {
+                if (!resultado.next()) {
+                    throw new SQLException("Insert não retornou o identificador.");
+                }
+                return resultado.getLong(1);
+            }
+        }
+    }
+
+    /**
+     * Executa UPDATE ou DELETE e retorna a quantidade de registros afetados.
+     */
+    public int update(CharSequence sql, List<?> valores) throws SQLException {
+        try (PreparedStatement statement = preparar(sql, valores, Statement.NO_GENERATED_KEYS)) {
+            return statement.executeUpdate();
+        }
+    }
+
+    /**
+     * Executa SQL genérico; true indica resultado tabular, false indica
+     * contagem ou ausência de resultado.
+     */
+    public boolean execute(CharSequence sql, List<?> valores) throws SQLException {
+        try (PreparedStatement statement = preparar(sql, valores, Statement.NO_GENERATED_KEYS)) {
+            return statement.execute();
+        }
+    }
+
+    /**
+     * Retorna uma cópia em memória, independente do statement e da conexão.
+     */
+    public CachedRowSet query(CharSequence sql, List<?> valores) throws SQLException {
+        try (PreparedStatement statement = preparar(sql, valores, Statement.NO_GENERATED_KEYS); ResultSet resultado = statement.executeQuery()) {
+            CachedRowSet linhas = RowSetProvider.newFactory().createCachedRowSet();
+            try {
+                linhas.populate(resultado);
+                linhas.beforeFirst();
+                return linhas;
+            } catch (SQLException ex) {
+                try {
+                    linhas.close();
+                } catch (SQLException fechamento) {
+                    ex.addSuppressed(fechamento);
+                }
+                throw ex;
+            }
+        }
+    }
+
+    private PreparedStatement preparar(CharSequence sql, List<?> valores, int chaves) throws SQLException {
+        Objects.requireNonNull(sql, "SQL obrigatório.");
+        Objects.requireNonNull(valores, "Lista de valores obrigatória.");
+        if (getC() == null || getC().isClosed()) {
+            throw new SQLException("Conexão não está aberta.");
+        }
+        PreparedStatement statement = getC().prepareStatement(sql.toString(), chaves);
+        try {
+            for (int i = 0; i < valores.size(); i++) {
+                statement.setObject(i + 1, valores.get(i));
+            }
+            return statement;
+        } catch (SQLException | RuntimeException ex) {
+            try {
+                statement.close();
+            } catch (SQLException fechamento) {
+                ex.addSuppressed(fechamento);
+            }
+            throw ex;
         }
     }
 
